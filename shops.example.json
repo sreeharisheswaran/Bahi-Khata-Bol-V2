@@ -1,0 +1,7 @@
+{
+  "shops": [
+    {"shopId":"north-shop","name":"North shop","origin":"https://north.example.in","port":3101,"dataDir":"./shops/north","passwordEnv":"NORTH_SHOP_PASSWORD","backupKeyEnv":"NORTH_BACKUP_KEY","backupHours":24},
+    {"shopId":"south-shop","name":"South shop","origin":"https://south.example.in","port":3102,"dataDir":"./shops/south","passwordEnv":"SOUTH_SHOP_PASSWORD","backupKeyEnv":"SOUTH_BACKUP_KEY","backupHours":24}
+  ]
+}
+

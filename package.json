@@ -1,0 +1,22 @@
+{
+  "name": "bahi-khata-bol",
+  "version": "6.0.0",
+  "private": true,
+  "description": "Voice-first counter companion with a multilingual shop ledger, encrypted offline outbox and stock management.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "demo": "node --env-file-if-exists=.env server.js --demo",
+    "fleet": "node --env-file-if-exists=.env fleet.js",
+    "test:browser": "node acceptance/browser.cjs",
+    "test:docker": "node acceptance/docker.cjs",
+    "test": "node --test --test-isolation=none --test-force-exit"
+  },
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

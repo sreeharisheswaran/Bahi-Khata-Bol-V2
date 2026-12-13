@@ -1,0 +1,32 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /app/data
+      SHOP_PASSWORD: ${SHOP_PASSWORD:?Set a private shop password of at least 16 characters in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      SHOP_NAME: ${SHOP_NAME:-}
+      SHOP_ID: ${SHOP_ID:-}
+      SHOP_BACKUP_KEY: ${SHOP_BACKUP_KEY:-}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-}
+      DEMO_MODE: ${DEMO_MODE:-0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-haiku-4-5-20251001}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_TEMPLATE: ${WHATSAPP_TEMPLATE:-}
+    volumes:
+      - type: bind
+        source: ${SHOP_DATA_PATH:-./data}
+        target: /app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped

@@ -1,0 +1,19 @@
+{
+  "kind": "synthetic-demo-expectations",
+  "note": "Reference fixture only. The CLI seeds SQLite with lib/store.js; this file is never used as an API response or as ledger storage.",
+  "freshCustomerCount": 6,
+  "customer": "Sharma ji",
+  "startingBalanceRupees": 460,
+  "commands": [
+    "Sharma ji ke naam 500 rupaye udhaar likh do.",
+    "Unhone 200 rupaye de diye.",
+    "Actually 250 diye the.",
+    "Ab Sharma ji ka kitna balance hai?",
+    "Kaunsa stock jaldi khatam hone wala hai?"
+  ],
+  "confirmedCreditRupees": 500,
+  "confirmedPaymentRupees": 250,
+  "finalBalanceRupees": 710,
+  "additionalPostedEntries": 2,
+  "lowStockProducts": 2
+}

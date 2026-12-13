@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+/backups/
+/shops/
+/shops.json
+.DS_Store
+*.log
+

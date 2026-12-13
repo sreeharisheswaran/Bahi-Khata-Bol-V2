@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18765B">
+  <meta name="description" content="A simpler shop ledger. Record credit and payments by voice, manage stock, and understand your business in your own language.">
+  <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
+  <title>Counter Companion · Bahi-Khata Bol</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/counter.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="at-counter">
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#overview" aria-label="Bahi-Khata Bol overview"><img src="/mark.svg" width="40" height="40" alt="">Bahi-Khata <b>Bol</b></a>
+    <nav id="navigation" aria-label="Main navigation"></nav>
+    <div id="shop-card" class="shop-card"></div>
+    <a href="#device" id="sidebar-status" class="sidebar-status" aria-live="polite">Online</a>
+  </aside>
+  <button type="button" class="scrim" id="scrim" aria-label="Close navigation" hidden></button>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="crumb"><button id="menu" type="button" class="icon-btn mobile-menu" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar"></button>
+      <span class="workspace-label">Workspace</span><span class="crumb-divider" aria-hidden="true">/</span><strong id="crumb">Counter Companion</strong></div>
+      <div class="top-actions"><a href="#device" id="connection" class="connection" aria-live="polite">Connecting…</a><span class="local-date" id="header-date"></span><button type="button" id="theme" class="icon-btn" aria-label="Switch theme"></button><a class="avatar" id="profile-link" href="#settings" aria-label="Shop settings">BK</a></div>
+    </header>
+    <main id="main" tabindex="-1"><p class="loading">Opening your shop counter…</p></main>
+  </div>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <aside id="app-update" class="app-update" role="status" hidden><span>An update is ready. Finish your current entry, then reload.</span><button type="button" id="reload-app" class="secondary small">Reload app</button></aside>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+  <noscript><p>Enable JavaScript to use the shop ledger.</p></noscript>
+</body></html>
