@@ -144,6 +144,8 @@ See [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for the full timed presentation guide and o
 
 Bahi-Khata Bol provides deterministic localized prompts, parser rules, and voice/UI guidance across **6 conversation options** (`public/counter-copy.js`, `public/language.js`, `public/parser.js`):
 
+More languages will be added
+
 | Code | Language / Script | UI Labels | Voice / Text Commands & Replies |
 |---|---|---|---|
 | `en` | English | Yes | Yes |
