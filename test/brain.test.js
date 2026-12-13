@@ -246,3 +246,17 @@ test('Demo shop seed powers all Business Brain and Morning Intelligence sections
   assert.ok(morning.morning.sections.stockWarnings.lowStockCount >= 2);
   assert.ok(morning.morning.sections.trends.topProductsMonth.length >= 3);
 });
+
+test('Business Brain recognizes mobile Hindi speech transcripts without Devanagari nuqta', t => {
+  const { s } = makeLedger(t);
+  const today = istToday();
+  seedShop(s, today);
+  for (const [q, expected] of [
+    ['मेरा बिजनेस कैसा चल रहा है?', 'health'],
+    ['सबसे ज्यादा बिकने वाला प्रोडक्ट कौन सा है?', 'top_products'],
+    ['कौन से कस्टमर ओवरड्यू हैं?', 'overdue'],
+  ]) {
+    const res = insights(s, { question: q }, today);
+    assert.equal(res.intent, expected, q);
+  }
+});

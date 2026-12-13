@@ -148,3 +148,38 @@ test('a failed financial replay throws without changing the ledger, so success c
   assert.equal(store.balancePaise(ramesh.id),0);
   assert.equal(store.entries().length,0);
 });
+
+test('Jarvis conversational offers, account credit advice, contextual reminders and navigation work safely',t=>{
+  const {store,customers:[ramesh],book}=shop(t,['Ramesh']);
+  store.addEntry({customerId:ramesh.id,type:'udhaar',amount:600,due:'2020-01-01'});
+  const chat=new Conversation();
+
+  const slow=turn(chat,'Business is slow today.',book());
+  assert.equal(slow.kind,'conversation');
+  assert.ok(slow.reply.toLowerCase().includes('overdue'));
+  assert.ok(chat.offer);
+
+  const accept=turn(chat,'Yes',book());
+  assert.equal(accept.kind,'business');
+  assert.match(accept.question,/overdue/i);
+
+  const advice=turn(chat,'Should I give Ramesh more credit?',book(),{lang:'hinglish'});
+  assert.equal(advice.kind,'read');
+  assert.equal(advice.plan.intent,'customerAdvice');
+  assert.equal(advice.plan.customer.id,ramesh.id);
+
+  const remind=turn(chat,'Remind him',book(),{lang:'en'});
+  assert.equal(remind.kind,'read');
+  assert.equal(remind.plan.intent,'reminder');
+  assert.equal(remind.plan.customer.id,ramesh.id);
+
+  const who=turn(chat,'Who are you?',book(),{lang:'en'});
+  assert.equal(who.kind,'conversation');
+  assert.match(who.reply,/Jarvis/i);
+
+  const nav=turn(chat,'Open dashboard',book(),{lang:'en'});
+  assert.equal(nav.kind,'conversation');
+  assert.equal(nav.openPage.id,'overview');
+
+  assert.equal(store.entries().length,1,'conversational intelligence never creates ledger postings');
+});

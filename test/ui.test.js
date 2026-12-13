@@ -478,4 +478,46 @@ test('shop interface against the live HTTP server',async t=>{
     }finally{global.fetch=browserFetch;}
     assert.deepEqual(errors,[]);
   });
+  await t.test('counter chat supports Jarvis-style offers, customer credit advice and workspace links without mutating the ledger',async()=>{
+    await route('counter','Talk to Bahi');
+    const entriesBefore=store.entries().length;
+    tell('Should I give QA Rani more credit?');
+    await wait(()=>$('.conversation-list').textContent.includes('QA Rani') && !$('.counter-send').disabled,'customer credit advice');
+    tell('Business is slow today.');
+    await wait(()=>$('.conversation-list').textContent.includes('overdue') && !$('.counter-send').disabled,'situational slow-day reply');
+    tell('Yes');
+    await wait(()=>$('.conversation-list details') && !$('.counter-send').disabled,'accept conversational offer');
+    tell('Open morning briefing');
+    await wait(()=>$('.conversation-list').textContent.includes('Open Morning Intelligence') && !$('.counter-send').disabled,'navigation button rendered');
+    assert.equal(store.entries().length,entriesBefore);
+    assert.deepEqual(errors,[]);
+  });
+  await t.test('phone installation manifest, shortcuts, counter install guide and prompt handling work end to end',async()=>{
+    const manifestRes=await nativeFetch(base+'/manifest.webmanifest');
+    assert.equal(manifestRes.status,200);
+    const manifest=await manifestRes.json();
+    assert.equal(manifest.display,'standalone');
+    assert.equal(manifest.start_url,'/');
+    assert.ok(manifest.icons.some(i=>i.sizes==='192x192' && i.purpose.includes('maskable')));
+    assert.ok(manifest.shortcuts.some(s=>s.url==='/#morning'));
+
+    await route('counter','Talk to Bahi');
+    click('Install app');
+    await wait(()=>$('#dialog').open && $('#dialog-title')?.textContent==='Install on your phone','phone install guide');
+    assert.match($('#dialog').textContent,/Add to Home|Install app/i);
+    close();
+
+    await route('settings','Settings');
+    assert.ok($('#main').textContent.includes('Phone app'));
+    assert.ok($('#main').textContent.includes('Install on phone'));
+
+    let prompted=0;
+    const installEvent=new window.Event('beforeinstallprompt');
+    installEvent.prompt=async()=>{prompted++;};
+    installEvent.userChoice=Promise.resolve({outcome:'accepted'});
+    window.dispatchEvent(installEvent);
+    click('Install on phone');
+    await wait(()=>prompted===1,'native beforeinstallprompt invoked');
+    assert.deepEqual(errors,[]);
+  });
 });

@@ -1,8 +1,9 @@
 import {S,el,button,link,field,select,form,dialog,api,update,money,dateLabel,download} from './components.js';
 import {icon} from './icons.js';
-import {vault,localState,deviceWrite,isSyncing} from './device.js';
+import {vault,localState,deviceWrite,isSyncing,openInstallFlow,isStandaloneApp} from './device.js';
 import {verifiedReceipt} from './vault.js';
 import {Conversation,addressed,languageOf} from './conversation.js';
+import {conversationalTurn} from './intelligence.js';
 import {createCounterSpeech} from './counter-speech.js';
 import {words,languageChoices,counterGuide} from './counter-copy.js';
 import {istToday,iso,addDays} from './parser.js';
@@ -72,9 +73,11 @@ export function createCompanion(platform={}){
   const orb=button('',e=>{
     if(held && e.detail){held=false;return;}
     if(lastStatus==='armed')speech.stop();
-    else if(lastStatus==='listening' || lastStatus==='starting')speech.endTurn();
+    else if(lastStatus==='listening')speech.endTurn();
+    else if(lastStatus==='starting')return;
     else {note.textContent='';speech.start(false);}
   },'counter-orb','mic');
+  orb.addEventListener('contextmenu',e=>e.preventDefault());
   orb.addEventListener('pointerdown',e=>{
     if(e.button!==0 || !e.isPrimary || orb.disabled)return;
     clearTimeout(pressTimer);held=false;pressId=e.pointerId;orb.setPointerCapture?.(pressId);
@@ -87,7 +90,14 @@ export function createCompanion(platform={}){
     if(pressId!==e.pointerId)return;
     clearTimeout(pressTimer);pressId=null;if(held)speech.endTurn();
   });
-  const cancelPress=()=>{clearTimeout(pressTimer);if(pressId!==null && held)speech.stop();pressId=null;};
+  const cancelPress=e=>{
+    clearTimeout(pressTimer);
+    if(pressId!==null && held){
+      if(e?.type==='pointercancel' && lastStatus==='listening')speech.endTurn();
+      else if(lastStatus!=='starting')speech.stop();
+    }
+    held=false;pressId=null;
+  };
   orb.addEventListener('pointercancel',cancelPress);orb.addEventListener('lostpointercapture',cancelPress);
   const foreground=button('Start counter session',()=>{if(speech.foreground)speech.stop();else{note.textContent='';speech.start(true);}},'counter-action');
   const audio=button('',()=>{prefs.spoken=!prefs.spoken;if(!prefs.spoken)speech.stop();savePrefs();controls();},'counter-action');
@@ -142,7 +152,7 @@ export function createCompanion(platform={}){
     audio.textContent=prefs.spoken?'Voice replies on':'Voice replies off';audio.setAttribute('aria-pressed',String(prefs.spoken));audio.disabled=prefs.private;
     privacy.textContent=prefs.private?'Leave privacy mode':'Privacy mode';privacy.setAttribute('aria-pressed',String(prefs.private));
     input.placeholder='Try “Ramesh paid 200”';submit.disabled=busy;
-    tapLabel.textContent=state==='speaking'?'Tap orb to stop speaking':state==='listening'?'Listening — tap orb when done':state==='thinking'?'Processing…':'Tap to talk';
+    tapLabel.textContent=state==='speaking'?'Tap orb to stop speaking':state==='starting'?'Starting mic…':state==='listening'?'Listening — tap orb when done':state==='thinking'?'Processing…':'Tap to talk';
     briefBox.hidden=!briefBox.childElementCount || prefs.private || (state!=='idle' && state!=='speaking') || !!chat.pending || !!speech?.foreground;
   }
   speech=(platform.createSpeech || createCounterSpeech)({preferences:()=>prefs,awaitingReply:()=>!!chat.pending,addressed,locale:()=>(prefs.lang==='hinglish'?'hi':prefs.lang)+'-IN',onState:(state)=>{if(alive){lastStatus=state;controls();}},
@@ -348,7 +358,7 @@ export function createCompanion(platform={}){
     const stale=S.offline || !!vault?.value?.queue.length;
     let key=p.intent,values={},extra=null;
     const identity={shopId:book.config.shopId,epoch:book.config.epoch};
-    const snapshotAnswer=['balance','top','daily','outstanding','collections'].includes(key);
+    const snapshotAnswer=['balance','customerAdvice','top','daily','outstanding','collections'].includes(key);
     if(snapshotAnswer && !stale){
       const fresh=await api('state?'+new URLSearchParams({epoch:identity.epoch,revision:s.revision,day:s.today}));
       if(!alive || gen!==generation)return;
@@ -388,6 +398,47 @@ export function createCompanion(platform={}){
         if(matching)key=period==='all'?'matches':'past';
       }
     } else if(key==='balance'){if(c.balance<0)key='advance';values={name:c.name,bal:money(c.balance),amt:money(Math.abs(c.balance))};}
+    else if(key==='customerAdvice'){
+      const cached=stale;
+      const qualifier=cached?'Device snapshot. ':'';
+      let msg;
+      if(c.overdue>0){
+        msg=l==='hi'
+          ? `बॉस, ${c.name} पर ${money(c.balance)} बाकी है, जिसमें ${money(c.overdue)} ${c.overdueDays} दिन से ओवरड्यू है। नया उधार देने से पहले पुराना हिसाब साफ़ कराना बेहतर रहेगा — याद दिलाने का संदेश तैयार करूँ?`
+          : l==='hinglish'
+            ? `Boss, ${c.name} par abhi ${money(c.balance)} baaki hai — aur ismein ${money(c.overdue)} ${c.overdueDays} din se overdue hai. Naya udhaar dene se pehle purani vasooli karwana safe rahega. Inko reminder bhejun?`
+            : `Boss, ${c.name} currently owes ${money(c.balance)}, with ${money(c.overdue)} overdue by ${c.overdueDays} days. Clearing that overdue amount before adding more credit is safer — want me to prepare a reminder?`;
+        if(!S.offline)chat.rememberOffer({kind:'read',intent:'reminder',customer:c,lang:l});
+      }else if(c.balance>0){
+        msg=l==='hi'
+          ? `बॉस, ${c.name} पर ${money(c.balance)} बाकी है लेकिन कोई ओवरड्यू नहीं है — रिकॉर्ड साफ है।`
+          : l==='hinglish'
+            ? `Boss, ${c.name} par ${money(c.balance)} baaki hai par abhi koi overdue nahi hai — track record clean lag raha hai.`
+            : `Boss, ${c.name} owes ${money(c.balance)} with zero overdue installments — their record looks steady right now.`;
+      }else{
+        msg=l==='hi'
+          ? `${c.name} का खाता बिल्कुल साफ है, बॉस (${c.balance<0?money(Math.abs(c.balance))+' अग्रिम':'₹0 बाकी'})।`
+          : l==='hinglish'
+            ? `${c.name} ka khata bilkul clean hai, boss (${c.balance<0?money(Math.abs(c.balance))+' advance hai':'₹0 baaki'}).`
+            : `${c.name}'s account is completely clear, boss (${c.balance<0?money(Math.abs(c.balance))+' in advance':'₹0 owed'}).`;
+      }
+      const evidenceText='Account balance equals credit issued less payments received; overdue is calculated via FIFO allocation against due dates.';
+      const statement=!S.offline && button('View ledger statement',()=>{
+        speech.stop();const filter={period:'all',customerId:c.id,date:s.today};
+        if(platform.statement)return platform.statement(filter,identity);
+        S.reportFilter=filter;location.hash='reports';
+      },'counter-inline');
+      const remindBtn=!S.offline && c.overdue>0 && button('Remind '+c.name,async()=>{
+        speech.stop();const rem=await api('remind',{id:c.id,...identity});if(alive)(platform.previewReminder || showReminder)(rem.reminder);
+      },'counter-inline','bell');
+      extra=el('div',{class:'counter-brain-card'},
+        remindBtn && el('div',{class:'counter-brain-actions'},remindBtn),
+        el('details',{},el('summary',{},'Ledger evidence'),el('p',{},evidenceText),el('small',{},s.today+' IST · revision '+s.revision),statement)
+      );
+      chat.recordTurn('Bahi',msg,'CUSTOMER_ADVICE');
+      reply(qualifier+msg,l,cached?'Device snapshot':'Account insight',extra,true,'insight');
+      return;
+    }
     else {
       const posted=stale && vault?.value?vault.value.snapshot.state:s;
       if(key==='top'){
@@ -449,6 +500,11 @@ export function createCompanion(platform={}){
     const cardExtra=el('div',{class:'counter-brain-card'},kpiPills,obsList,actionButtons,followUps,evidence);
 
     const meta=line(prefs.name,text,r.from+' – '+r.to+' IST',cardExtra,result.lang,'insight');
+    chat.recordTurn('Bahi',text,r.intent);
+    if(r.intent==='overdue' && r.actions?.[0]?.customerId){
+      const target=book.state.customers.find(c=>c.id===r.actions[0].customerId);
+      if(target)chat.rememberOffer({kind:'read',intent:'reminder',customer:target,lang:result.lang || prefs.lang});
+    }
     transcript.textContent=text;
     renderQueries(r.followUps || []);
     if(prefs.spoken && !prefs.private)speech.say(spokenText,result.lang,prefs.voice,prefs.rate);
@@ -552,11 +608,19 @@ export function createCompanion(platform={}){
     const book=currentBook(),named=book?.state.customers.some(c=>result.text.toLocaleLowerCase().includes(c.name.toLocaleLowerCase()));
     if(S.config?.llm==='enabled' && !S.offline && !prefs.private && !named && !/\d/.test(result.text)){
       try{
-        const r=await api('conversation',{text:result.text,intent:result.intent,lang:result.lang});
+        const r=await api('conversation',{text:result.text,intent:result.intent,lang:result.lang,history:chat.safeHistory(book?.state.customers || [])});
         if(r.reply)text=r.reply;
       }catch{}
     }
-    if(alive)reply(text,result.lang || prefs.lang);
+    if(!alive)return;
+    chat.recordTurn('Bahi',text,result.intent || '');
+    const navAction=result.openPage && button('Open '+result.openPage.label,()=>{
+      speech.stop();S.voiceMode=null;location.hash=result.openPage.id;
+    },'counter-inline','arrow');
+    const editSpeech=result.extraButton || null;
+    const quickBar=(navAction || editSpeech)?el('div',{class:'counter-brain-actions'},navAction,editSpeech):null;
+    if(result.followUps?.length)renderQueries(result.followUps);
+    reply(text,result.lang || prefs.lang,'',quickBar);
   }
   async function act(result){
     if(result.kind!=='tapConfirm' && (!unverified || result.kind==='post'))review.hidden=true;
@@ -565,6 +629,16 @@ export function createCompanion(platform={}){
     else if(result.kind==='business')await businessAnswer(result);
     else if(result.kind==='post')await post(result);
     else if(result.kind==='conversation')await conversationAnswer(result);
+    else if(result.kind==='unknown' && result.needsReminder && !S.offline){
+      lastAlternatives=[];
+      await businessAnswer({question:'Which customers are overdue?',lang:result.lang || prefs.lang});
+    }
+    else if(result.kind==='unknown' && result.text && !/\d/.test(result.text)){
+      lastAlternatives=[];
+      const editBtn=lastUtterance?button('Edit heard text',()=>{input.value=lastUtterance;input.focus();},'counter-inline','edit'):null;
+      const fallback=conversationalTurn({intent:'UNKNOWN'},{text:result.text,lang:result.lang || prefs.lang,book:currentBook(),brief});
+      await conversationAnswer({intent:'UNKNOWN',text:result.text,lang:result.lang || prefs.lang,reply:fallback.reply,followUps:fallback.followUps,extraButton:editBtn});
+    }
     else {
       const recovery=result.kind==='unclearSpeech' && lastAlternatives.length>1
         ? el('div',{class:'counter-recovery'},el('small',{},'Did you mean:'),...lastAlternatives.map(alt=>button(alt,()=>turn(alt,{source:'text'}),'counter-prompt')))
@@ -588,15 +662,18 @@ export function createCompanion(platform={}){
     }
     note.textContent='';line('You',text,'',null,languageOf(text,prefs.lang));
     try{
-      const result=chat.turn(text,{...meta,name:prefs.name,lang:prefs.lang,strict:prefs.strict},bookForTurn());
+      const result=chat.turn(text,{...meta,name:prefs.name,lang:prefs.lang,strict:prefs.strict,brief},bookForTurn());
       if(unverified && !['read','business'].includes(result.kind)){chat.pending=null;uncertainCard();return;}
       await perform(result);
     }
     catch(e){if(alive)note.textContent=e.message;}
   }
+  const installBtn=button('Install app',openInstallFlow,'counter-settings counter-install','download');
+  const syncInstall=()=>{installBtn.hidden=isStandaloneApp() || !!platform.createSpeech;};
+  syncInstall();window.addEventListener('install-state',syncInstall);
   const head=el('header',{class:'counter-header'},el('a',{href:'#counter',class:'counter-brand'},el('img',{src:'/mark.svg',alt:'',width:26,height:26}),
     el('span',{},el('span',{class:'counter-brand-name'},'Bahi-Khata Bol'),shopLabel)),
-    el('div',{class:'counter-head-actions'},connectionLink,dashboard,button('Preferences',settings,'counter-settings','gear')));
+    el('div',{class:'counter-head-actions'},connectionLink,dashboard,installBtn,button('Preferences',settings,'counter-settings','gear')));
   const suggestedCards=el('div',{class:'counter-suggested'},
     button([el('span',{class:'counter-suggest-icon'},icon('trend',16)),el('span',{},'Daily summary')],()=>turn('Bahi, aaj ka complete business update do.',{source:'text'}),'counter-suggest-card'),
     button([el('span',{class:'counter-suggest-icon'},icon('users',16)),el('span',{},'Who owes me?')],()=>turn('Kaunse customers overdue hain?',{source:'text'}),'counter-suggest-card'),
@@ -604,9 +681,9 @@ export function createCompanion(platform={}){
   );
   const stage=el('section',{class:'counter-stage','aria-label':'Counter Companion'},
     el('div',{class:'counter-stage-head'},el('span',{class:'counter-kicker'},icon('sparkles',15),'YOUR SHOP, SIMPLIFIED'),langWrap),
-    el('div',{class:'counter-center'},phase,title,welcome,example,el('div',{class:'counter-orbit'},waveWrap,orb),tapLabel,transcript,suggestedCards),
+    el('div',{class:'counter-center'},phase,title,welcome,example,el('div',{class:'counter-orbit'},waveWrap,orb),tapLabel,transcript,note,retryRow,suggestedCards),
     el('div',{class:'counter-bottom'},el('div',{class:'counter-controls'},foreground,audio,privacy),
-      el('details',{class:'mic-help'},el('summary',{},'How voice works'),guideSteps,el('p',{class:'mic-hint'},platform.createSpeech?'Tap or hold to talk. Hands-free listens locally for your assistant’s name for up to one minute.':'Tap or hold to talk. In a counter session, say your assistant’s name first. Your browser may use its online speech service.')),composer,note,retryRow,review));
+      el('details',{class:'mic-help'},el('summary',{},'How voice works'),guideSteps,el('p',{class:'mic-hint'},platform.createSpeech?'Tap or hold to talk. Hands-free listens locally for your assistant’s name for up to one minute.':'Tap or hold to talk. In a counter session, say your assistant’s name first. Your browser may use its online speech service.')),composer,review));
   const recoveredUndo=el('div',{class:'counter-queries',hidden:true});
   let displayedSource='';
   function updateRecoveredUndo(book){
@@ -646,5 +723,5 @@ export function createCompanion(platform={}){
   if(base)chat.enter(base);
   recoverPointer();
   refresh();
-  return {node:root,scope,refresh,dispose(){alive=false;generation++;cancelPress();speech.dispose();chat.reset();lines.length=0;records.clear();}};
+  return {node:root,scope,refresh,dispose(){alive=false;generation++;window.removeEventListener('install-state',syncInstall);cancelPress();speech.dispose();chat.reset();lines.length=0;records.clear();}};
 }

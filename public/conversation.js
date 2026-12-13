@@ -1,8 +1,10 @@
 import {parse,normalize,scanNumbers,unclearMoney,istToday} from './parser.js';
 import {canonical,matches} from './matching.js';
-import {Intent,CONVERSATIONAL_INTENTS,classifyIntent,replyFor} from './intelligence.js';
+import {Intent,CONVERSATIONAL_INTENTS,classifyIntent,conversationalTurn} from './intelligence.js';
 
 const ttl=5*60000;
+const offerAccept=/^(?:yes|yes\s+please|haan|han|hanji|ji|ok|okay|sure|theek\s+hai|thik\s+hai|bilkul|kar\s+do|dikhao|dikha\s+do|batao|bata\s+do|nikalo|chalo|go\s+ahead|please|haan\s+boss|हाँ|हां|जी\s+हाँ|ठीक\s+है|बताओ|दिखाओ|कर\s+दो)[.!।?]?$/iu;
+const reminderContextCue=/^(?:(?:bahi|ok|please|ab|then|acha)[,\s]+)*(?:remind\s+(?:him|her|them|that\s+(?:customer|one|account)|the\s+(?:first|top)\s+one)|(?:usko|unko|inko|pehle\s+wale\s+ko|sabse\s+pehle\s+wale\s+ko|top\s+wale\s+ko)\s*(?:payment\s+)?(?:remind(?:er)?|yaad\s+dila(?:o|na| dena)|whatsapp)(?:\s+(?:bhej(?:o| do)?|tayyar\s+kar(?:o)?|kar(?:o| do)?))?|(?:prepare|send)\s+(?:a\s+|the\s+)?reminder)[.!।?]?$/iu;
 const references=new Set('uska uski uske usko usne iska isne woh vo wo usse unhone inhone unko inko unka unki unke उनका उनकी उनके उनको उन्होंने इनको इन्होंने उसका उसकी उसके उसको उसने वो वह ਉਸਦਾ ਉਸਦੀ ਉਹਨੇ ਉਸਨੇ ohda ohne tyacha tyane त्याचा त्याने त्याचे அவன் அவங்க அவரு அவர் அவரது அவருக்கு அவனுக்கு avan avar avaroda him her he she his'.split(' '));
 const continuations=new Set('aur और hor ਹੋਰ आणखी ajun अजून आणि இன்னும் innum மேலும் another'.split(' '));
 const shopBalanceWords=new Set('aaj आज अब अभी abhi total kul कुल ਕੁੱਲ ekun एकूण மொத்த kitna कितना किती ਕਿੰਨਾ how much is credit udhaar उधार bata बताओ hai है baaki baki बाकी ਬਾਕੀ பாக்கி outstanding balance'.split(' '));
@@ -49,9 +51,9 @@ export function languageOf(text,preferred) {
   if(/\b(?:kadun|yancha|liha|tyane|kiti|aale)\b/i.test(text))return 'mr';
   if(/\b(?:paaji|ditte|kinna|ohda|ohne)\b/i.test(text))return 'pa';
   if(/\b(?:ezhuthu|kattinaar|evlo|varavu|avan|kanakku)\b/i.test(text))return 'ta';
-  if(/\b(?:namaste|kaise|kaisa|badhiya|dukaan|aaj business|dhanda)\b/i.test(text) && preferred!=='pa')return 'hinglish';
-  if(/\b(?:uska|usne|kitna|hisaab|diye|ke naam|paisa|likh)\b/i.test(text) && preferred!=='pa')return 'hinglish';
-  if(/\b(?:hello|hi|hey|good morning|how are you|tell me a joke|what can you do|thank you|business is|i am tired|i'm tired|what should i do|paid|what is|how much|who owes|cash sales|what did|yesterday|remind me)\b/i.test(text))return 'en';
+  if(/\b(?:namaste|kaise|kaisa|badhiya|dukaan|aaj business|dhanda|jarvis|dukaan band|shubh ratri|shabash|zabardast|dikhao|batao|kholo|abhi kya|kaun hai)\b/i.test(text) && preferred!=='pa')return 'hinglish';
+  if(/\b(?:uska|usne|kitna|hisaab|diye|ke naam|paisa|likh|karun|doon|khatam|udhaar)\b/i.test(text) && preferred!=='pa')return 'hinglish';
+  if(/\b(?:hello|hi|hey|good morning|good night|how are you|tell me a joke|what can you do|thank you|business is|i am tired|i'm tired|what should i do|who are you|are you jarvis|paid|what is|how much|who owes|cash sales|what did|yesterday|remind me|open dashboard|open morning|open daily|open stock|open customers|open reports|open reminders|open settings)\b/i.test(text))return 'en';
   return preferred || 'hi';
 }
 export function addressed(text,name) {
@@ -95,7 +97,7 @@ function readIntent(text,tokens,p,question) {
 }
 export class Conversation {
   constructor(clock=Date.now){this.clock=clock;this.scope='';this.reset();}
-  reset(){this.focus=null;this.pending=null;this.last=null;this.brainContext=null;this.memory={lastIntent:'',lastAt:0};}
+  reset(){this.focus=null;this.pending=null;this.last=null;this.brainContext=null;this.offer=null;this.turns=[];this.turnCount=0;this.memory={lastIntent:'',lastAt:0};}
   enter(book){
     const key=JSON.stringify([book.config.shopId,book.config.epoch]);
     if(key!==this.scope){this.reset();this.scope=key;}
@@ -103,10 +105,25 @@ export class Conversation {
     if(this.pending?.until<=this.clock())this.pending=null;
     if(this.last?.until<=this.clock())this.last=null;
     if(this.brainContext?.until<=this.clock())this.brainContext=null;
+    if(this.offer?.until<=this.clock())this.offer=null;
     if(this.memory.lastAt && this.memory.lastAt+ttl<=this.clock())this.memory={lastIntent:'',lastAt:0};
   }
   remember(c){if(c)this.focus={id:c.id,name:c.name,until:this.clock()+ttl};}
   rememberBrain(data){if(data)this.brainContext={data,until:this.clock()+ttl};}
+  rememberOffer(offer){this.offer=offer?{...offer,until:this.clock()+ttl}:null;}
+  recordTurn(role,text,intent=''){
+    const cleaned=String(text || '').replace(/\s+/g,' ').trim().slice(0,260);
+    if(!cleaned)return;
+    this.turns.push({role,text:cleaned,intent,ts:this.clock()});
+    if(this.turns.length>10)this.turns.shift();
+  }
+  safeHistory(customers=[]){
+    const names=customers.map(c=>normalize(c.name)).filter(Boolean);
+    return this.turns.slice(-7,-1).filter(t=>{
+      const norm=normalize(t.text);
+      return !/\d/.test(t.text) && !/customerId|balance|shopId|amount/i.test(t.text) && !names.some(n=>(' '+norm+' ').includes(' '+n+' '));
+    }).slice(-4).map(t=>({role:t.role==='You'?'user':'assistant',text:t.text}));
+  }
   ask(need,plan,choices=[]) {
     this.pending={need,plan,choices,until:this.clock()+ttl};
     return {kind:'ask',need,plan,choices};
@@ -192,12 +209,19 @@ export class Conversation {
     const lang=languageOf(raw,options.lang),mode=lang==='hinglish'?'hi':lang;
     const pending=this.pending,prior=this.focus;
     const uncertain=options.source==='speech' && !(Number.isFinite(options.confidence) && options.confidence>=0.85);
-    if(cancel.test(raw)){this.pending=null;this.focus=null;return {kind:'cancel'};}
-    if(yes.test(raw))return pending?.need==='review' && uncertain?{kind:'tapConfirm'}:this.approve(book);
+    if(cancel.test(raw)){this.pending=null;this.focus=null;this.offer=null;return {kind:'cancel'};}
+    if(!pending && this.offer && offerAccept.test(raw)){
+      const accepted=this.offer;this.offer=null;this.turnCount++;
+      this.recordTurn('You',raw,'OFFER_ACCEPT');
+      if(accepted.kind==='business')return {kind:'business',question:accepted.question,lang:accepted.lang || lang,context:this.brainContext?.data || null};
+      if(accepted.kind==='read')return {kind:'read',plan:{intent:accepted.intent,customer:accepted.customer || null,lang:accepted.lang || lang}};
+    }
+    if(yes.test(raw)){this.offer=null;return pending?.need==='review' && uncertain?{kind:'tapConfirm'}:this.approve(book);}
+    this.offer=null;
     const revising=/^(?:actually|change (?:it )?to|make it)[,\s]+/iu.test(raw);
     if(revising && !pending){this.focus=null;return {kind:'noDraft',lang};}
     const question=isQuestion(raw,tokens);
-    const route=classifyIntent(raw,{normalized:norm,customers:book.state.customers,aliases:book.aliases});
+    const route=classifyIntent(raw,{normalized:norm,customers:book.state.customers,aliases:book.aliases,focusName:prior?.name || null});
     if(pending && !question){
       const p={...pending.plan,explicit:false};
       if(pending.need==='type' && (credit.test(raw)||payment.test(raw))){p.type=credit.test(raw)?'udhaar':'payment';return this.finish(p,book);}
@@ -231,19 +255,36 @@ export class Conversation {
       }
     }
     if(!route.financial && CONVERSATIONAL_INTENTS.has(route.intent)){
-      this.pending=null;
+      this.pending=null;this.turnCount++;
       if([Intent.UNKNOWN,Intent.CLARIFICATION,Intent.CUSTOMER_MANAGEMENT].includes(route.intent))this.focus=null;
       this.memory={lastIntent:route.intent,lastAt:this.clock()};
-      return {kind:'conversation',intent:route.intent,text:raw,lang,financial:false,
-        reply:replyFor(route,{text:raw,lang,name:options.name})};
+      const convo=conversationalTurn(route,{text:raw,lang,name:options.name,book,brief:options.brief || null,seed:this.turnCount,now:this.clock()});
+      this.rememberOffer(convo.offer);
+      this.recordTurn('You',raw,route.intent);
+      return {kind:'conversation',intent:route.intent,topic:route.topic || null,openPage:convo.openPage || null,
+        followUps:convo.followUps || [],text:raw,lang,financial:false,reply:convo.reply};
     }
     if(route.financial && options.source==='speech' && options.competing){
       this.focus=null;this.pending=null;return {kind:'unclearSpeech',lang};
+    }
+    if(!pending && reminderContextCue.test(raw)){
+      const targetCustomer=(prior && book.state.customers.find(c=>c.id===prior.id && c.name===prior.name)) ||
+        (this.brainContext?.data?.topOverdueId && book.state.customers.find(c=>c.id===this.brainContext.data.topOverdueId));
+      if(targetCustomer){this.pending=null;this.remember(targetCustomer);return {kind:'read',plan:{intent:'reminder',customer:targetCustomer,lang}};}
     }
     this.pending=null;
     const business=()=>({kind:'business',question:raw,lang,context:this.brainContext?.data || null});
     if(route.intent===Intent.BUSINESS_INTELLIGENCE){
       this.focus=null;return business();
+    }
+    if(route.intent===Intent.BALANCE_QUERY && route.advice){
+      if(route.customerName){
+        const matched=matches(book.state.customers,route.customerName,true);
+        if(matched.rows.length===1){const who=matched.rows[0];this.remember(who);return {kind:'read',plan:{intent:'customerAdvice',customer:who,lang}};}
+        if(matched.rows.length>1){this.focus=null;return this.ask('customer',{intent:'customerAdvice',lang,raw,name:route.customerName},matched.rows);}
+      }
+      const focused=prior && book.state.customers.find(c=>c.id===prior.id && c.name===prior.name);
+      if(focused)return {kind:'read',plan:{intent:'customerAdvice',customer:focused,lang}};
     }
     if(this.brainContext && (brainFollowup.test(norm) || (/^(?:aur|and|what about)\s+/iu.test(norm) && route.customerName && !/\d/.test(norm)))){
       this.focus=null;return business();
@@ -304,7 +345,7 @@ export class Conversation {
       return this.reviewUndo(item,book);
     }
     if(!isRead && !['add','pay'].includes(p.intent) && !(refers && p.amount!=null)){
-      this.focus=null;return {kind:'unknown'};
+      this.focus=null;return {kind:'unknown',text:raw,lang,needsReminder:!!route.needsReminder};
     }
     if(tokens.some(t=>references.has(t)) && explicitName && focused?.name!==explicitName){
       this.focus=null;return {kind:'oneAccount'};

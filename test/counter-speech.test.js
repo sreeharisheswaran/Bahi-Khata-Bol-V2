@@ -120,3 +120,30 @@ test('a shopkeeper can interrupt a regional spoken reply; hiding and freezing re
   doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));assert.equal(sessions.length,1);
   speech.start();doc.dispatchEvent(new Event('freeze'));assert.equal(ui.suspensions,2);assert.equal(speech.state,'idle');
 });
+
+test('mobile speech avoids exclusive mic conflict, ignores zero-confidence secondary alternatives and accepts interim on end',async t=>{
+  let mediaCalls=0;
+  const {speech,sessions,turns,result}=rig(t,{configure(host){
+    host.navigator.userAgent='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36';
+    host.navigator.mediaDevices={getUserMedia:async()=>{mediaCalls++;return {getTracks:()=>[]};}};
+  }});
+  speech.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(mediaCalls,0,'mobile phones must not steal SpeechRecognition microphone via getUserMedia');
+
+  // Android Chrome often gives confidence 0 on secondary alternatives.
+  const androidAlt=result('aaj kitna paisa aaya',true,0.92);
+  androidAlt.push({transcript:'aaj kitna paise aaya',confidence:0});
+  sessions[0].onresult({results:[androidAlt]});
+  await sessions[0].onend();
+  assert.equal(turns.length,1);
+  assert.equal(turns[0].competing,undefined);
+
+  // Mobile Safari / Android may end after emitting only an interim result.
+  speech.start();
+  sessions[1].onresult({results:[result('Rani paid 200',false,0)]});
+  await sessions[1].onend();
+  assert.equal(turns.length,2);
+  assert.equal(turns[1].text,'Rani paid 200');
+  assert.equal(turns[1].confidence,0,'interim fallback stays unverified so money actions still require review');
+});

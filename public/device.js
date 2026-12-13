@@ -7,6 +7,45 @@ function openVault() {
 }
 export const vault=openVault();
 let sending,installer,lastError='',shellReady=false,hasEnvelope=false;
+export function isStandaloneApp() {
+  try {return !!(window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true);}
+  catch {return false;}
+}
+export function installStatus() {
+  if(isStandaloneApp())return 'installed';
+  if(installer)return 'prompt';
+  if(typeof window!=='undefined' && window.isSecureContext===false)return 'insecure';
+  const ua=window.navigator?.userAgent || '';
+  if(/iPhone|iPad|iPod/i.test(ua))return 'ios';
+  return 'manual';
+}
+export async function openInstallFlow() {
+  if(installer){
+    const prompt=installer;
+    try{
+      await prompt.prompt();
+      const choice=await prompt.userChoice;
+      if(choice?.outcome==='accepted'){installer=null;const slot=$('#install-app');if(slot)slot.hidden=true;notify('Bahi-Khata Bol added to your home screen.');}
+    }catch{}
+    window.dispatchEvent(new Event('install-state'));
+    return;
+  }
+  const status=installStatus(),ua=window.navigator?.userAgent || '',ios=/iPhone|iPad|iPod/i.test(ua);
+  dialog('Install on your phone',el('div',{class:'stack'},
+    status==='installed' && el('p',{},'This app is already running as an installed home-screen app.'),
+    status==='insecure' && el('p',{class:'form-error'},'This browser opened a non-HTTPS network URL. Phones require HTTPS (or localhost via USB adb reverse) before showing Install App or microphone permissions.'),
+    el('div',{class:'message-preview stack'},
+      el('strong',{},ios?'iPhone / iPad (Safari)':'Android (Chrome / Edge)'),
+      el('p',{},ios
+        ? '1. Open this shop address in Safari.\n2. Tap the Share button at the bottom.\n3. Scroll down and tap “Add to Home Screen”, then “Add”.'
+        : '1. Tap the browser ⋮ menu in the top-right corner.\n2. Choose “Install app” (or “Add to Home screen”).\n3. Launch anytime from your home screen with offline support.')
+    ),
+    el('p',{class:'muted'},ios
+      ? 'Also works on Android Chrome: tap ⋮ menu → Install app.'
+      : 'On iPhone / iPad Safari: tap Share → Add to Home Screen.'),
+    el('p',{class:'muted'},'Tip: After installing, open Device outbox once while connected so offline entries work if mobile data drops.')
+  ));
+}
 export function offerAppUpdate(reload=()=>window.location.reload()) {
   const banner=$('#app-update'),reloadButton=$('#reload-app');
   if(!banner || !reloadButton)return;
@@ -41,8 +80,8 @@ export function setupDevice({packaged=false}={}) {
       shellReady=true;const hint=$('.shell-status');if(hint)hint.textContent='App shell ready for offline reopening.';
     }).catch(()=>{lastError='The app shell could not be installed. Reconnect and reload.';const hint=$('.shell-status');if(hint)hint.textContent=lastError;});
   }
-  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;const slot=$('#install-app');if(slot)slot.hidden=false;});
-  window.addEventListener('appinstalled',()=>{installer=null;const slot=$('#install-app');if(slot)slot.hidden=true;});
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;const slot=$('#install-app');if(slot)slot.hidden=false;window.dispatchEvent(new Event('install-state'));});
+  window.addEventListener('appinstalled',()=>{installer=null;const slot=$('#install-app');if(slot)slot.hidden=true;window.dispatchEvent(new Event('install-state'));});
   const markEdited=e=>{const editor=e.target.closest?.('form:not(.counter-composer)');if(editor)editor.dataset.userEdited='true';};
   document.addEventListener('input',markEdited);document.addEventListener('change',markEdited);
 }
@@ -124,11 +163,11 @@ export async function devicePage({entryForm,customerForm,refresh,authenticated})
   const heading=title('Device outbox','Approved offline records stay on this device until the shop acknowledges them.');
   const panel=(...children)=>el('section',{class:'panel stack'},children);
   const page=el('div',{class:'device-page'},heading);
-  const install=panel(button('Install application',async()=>{
-    const prompt=installer;if(!prompt)return;
-    installer=null;install.hidden=true;await prompt.prompt();await prompt.userChoice;
-  },'secondary','download'));
-  install.id='install-app';install.hidden=!installer;page.append(install);
+  const install=panel(
+    el('p',{class:'muted'},'Install Bahi-Khata Bol on your phone home screen for one-tap opening and offline counter use.'),
+    button('Install application',openInstallFlow,'primary','download')
+  );
+  install.id='install-app';install.hidden=isStandaloneApp() && !installer;page.append(install);
   if(!vault){page.append(panel('Offline storage requires IndexedDB and Web Crypto in a secure browser context. Online ledger access is available when connected.'));return page;}
   const envelope=await vault.storage.read();
   hasEnvelope=!!envelope;

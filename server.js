@@ -130,8 +130,13 @@ function createApp(options = {}) {
       const text=typeof b.text==='string'?b.text.trim():'';
       v.check(text && text.length<=500,'Expected a short conversational message.',400);
       const route=classifyIntent(text);
-      v.check(!route.financial && CONVERSATIONAL_INTENTS.has(route.intent),'Only non-financial conversation is sent to the optional provider.',400);
-      const reply=await conversationReply(text,{intent:route.intent,lang:typeof b.lang==='string'?b.lang:''});
+      const safeUnknown=route.intent==='UNKNOWN' && !/\d/.test(text);
+      v.check(!route.financial && (CONVERSATIONAL_INTENTS.has(route.intent) || safeUnknown),'Only non-financial conversation is sent to the optional provider.',400);
+      const history=Array.isArray(b.history)?b.history.filter(h=>h && typeof h.text==='string' && !/\d/.test(h.text)).slice(-4).map(h=>({role:h.role==='assistant'?'assistant':'user',text:h.text.slice(0,260)})):[];
+      const snap=envSet('ANTHROPIC_API_KEY')?state():null;
+      const low=envSet('ANTHROPIC_API_KEY')?store.commerce.products().some(p=>p.low):false;
+      const shopPulse=snap?[snap.overdueCount>0?'overdue dues present':'no overdue dues',low?'low stock alert present':'stock steady'].join(', '):'';
+      const reply=await conversationReply(text,{intent:route.intent,lang:typeof b.lang==='string'?b.lang:'',history,shopPulse});
       return { ok:true,provider:reply?'anthropic':'local',reply };
     },
     'POST /api/customer': b => store.atomic(()=>{

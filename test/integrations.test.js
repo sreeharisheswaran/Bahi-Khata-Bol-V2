@@ -34,6 +34,12 @@ test('optional conversation polish is bounded, sends no ledger fields and silent
   code=500;assert.equal(await conversationReply('Hello Bahi',{intent:'GREETING'}),null);
   mock.mock.mockImplementation(async()=>{throw Error('private provider detail');});
   assert.equal(await conversationReply('Hello Bahi',{intent:'GREETING'}),null);
+
+  mock.mock.mockImplementation(async(url,options)=>{request=JSON.parse(options.body);return Response.json({content:[{text:'Focus on today\'s overdue accounts, boss.'}]},{status:200});});
+  const contextual=await conversationReply('What else?',{intent:'CASUAL_CONVERSATION',lang:'en',history:[{role:'user',text:'Business is slow'},{role:'assistant',text:'Checking pulse'}],shopPulse:'overdue dues present'});
+  assert.equal(contextual,'Focus on today\'s overdue accounts, boss.');
+  assert.equal(request.messages.length,3);
+  assert.match(request.system,/Shop pulse \(qualitative only\)/);
 });
 test('WhatsApp adapter builds template and session payloads and distinguishes rejection from uncertain delivery',async t=>{
   env(t,{WHATSAPP_TOKEN:'test-only',WHATSAPP_PHONE_NUMBER_ID:'123',WHATSAPP_TEMPLATE:'balance_notice'});let request;

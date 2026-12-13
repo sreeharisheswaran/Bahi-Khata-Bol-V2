@@ -4,6 +4,7 @@ import { download,notify,read,write } from './components.js';
 import { languages } from './voice.js';
 import { statementPdf } from './pdf.js';
 import { languageOptions,deviceLanguage } from './language.js';
+import { openInstallFlow,installStatus } from './device.js';
 
 export async function reportsPage() {
   const opt=S.reportFilter;
@@ -68,6 +69,15 @@ export function settingsPage() {
           c.backup.intervalHours?'Scheduled every '+c.backup.intervalHours+' hours · '+c.backup.status+
           (c.backup.lastVerified?' · Last verified '+new Date(c.backup.lastVerified).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':''):'Scheduled backups are off.'),
         backup,field('Restore a JSON backup',upload))),
+      el('section',{class:'panel'},panelHead('Phone app','Install Bahi-Khata Bol on Android or iPhone home screen.'),
+        el('div',{class:'stack'},
+          el('p',{class:'muted'},installStatus()==='installed'
+            ? 'Installed and running in standalone app mode.'
+            : installStatus()==='prompt'
+              ? 'Ready for one-tap install onto your home screen.'
+              : 'Install via Chrome (⋮ → Install app) or Safari (Share → Add to Home Screen) over HTTPS or localhost.'),
+          installStatus()!=='installed' && button('Install on phone',openInstallFlow,'secondary','download')
+        )),
       el('section',{class:'panel'},panelHead('Connections'),el('dl',{class:'facts'},el('dt',{},'Voice parser'),el('dd',{},'Local rules on the shop server'),el('dt',{},'Optional AI fallback'),el('dd',{},c.llm),el('dt',{},'WhatsApp API'),el('dd',{},c.whatsapp),el('dt',{},'Access'),el('dd',{},c.protected?'Password protected':'Local workspace')),
         c.protected && button('Sign out',async()=>{await api('logout',{});location.reload();},'secondary','lock')))];
   const demoAction=(path,verb)=>dialog(verb+' demo shop',form(el('p',{},'This replaces records in the separate demo ledger.'),verb+' demo shop',async()=>saved(await api('demo/'+path,{}),'Demo ledger updated.')));
