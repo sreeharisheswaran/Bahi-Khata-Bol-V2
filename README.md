@@ -1,4 +1,4 @@
-# Bahi-Khata Bol 6.0
+# Bahi-Khata Bol
 
 Counter Companion opens at the shop counter. Tap the microphone or type “Ramesh ke naam 300 likh.” Bahi can record credit, take a partial payment, look up the account and prepare a reminder in the same conversation. **Business dashboard** opens customer management, statements, stock, expenses, reports and settings. Each shop uses its own SQLite database.
 
